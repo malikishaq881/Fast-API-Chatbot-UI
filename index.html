@@ -1,0 +1,633 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Qwen Chatbot</title>
+  <style>
+    /* ── Reset & base ───────────────────────────────────────────────── */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      background: #0f1117;
+      color: #e2e8f0;
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+
+    /* ── Outer shell ────────────────────────────────────────────────── */
+    #shell {
+      width: 100%;
+      max-width: 780px;
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* ── Header ─────────────────────────────────────────────────────── */
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 14px 20px;
+      border-bottom: 1px solid #2d3748;
+      flex-shrink: 0;
+    }
+
+    .header-left { display: flex; align-items: center; gap: 10px; }
+
+    .logo {
+      width: 36px; height: 36px;
+      background: linear-gradient(135deg, #6366f1, #8b5cf6);
+      border-radius: 10px;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 18px;
+    }
+
+    .header-title  { font-size: 16px; font-weight: 600; }
+    .header-model  { font-size: 11px; color: #718096; font-family: monospace; }
+
+    .header-right { display: flex; align-items: center; gap: 10px; }
+
+    /* Status dot */
+    #status-dot {
+      width: 9px; height: 9px; border-radius: 50%;
+      background: #718096;
+      transition: background 0.3s;
+    }
+    #status-dot.green  { background: #48bb78; box-shadow: 0 0 6px #48bb78; }
+    #status-dot.red    { background: #fc8181; }
+    #status-dot.orange { background: #f6ad55; }
+
+    #status-text { font-size: 12px; color: #718096; font-family: monospace; }
+
+    /* Mode toggle */
+    .toggle {
+      display: flex;
+      background: #1a202c;
+      border: 1px solid #2d3748;
+      border-radius: 8px;
+      overflow: hidden;
+    }
+    .toggle-btn {
+      padding: 4px 12px;
+      font-size: 11px;
+      font-family: monospace;
+      border: none;
+      background: transparent;
+      color: #718096;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    .toggle-btn.active { background: #6366f1; color: #fff; }
+
+    /* Clear button */
+    #clear-btn {
+      padding: 4px 10px;
+      font-size: 11px;
+      background: transparent;
+      border: 1px solid #2d3748;
+      border-radius: 6px;
+      color: #718096;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    #clear-btn:hover { border-color: #fc8181; color: #fc8181; }
+
+    /* ── Chat area ───────────────────────────────────────────────────── */
+    #chat {
+      flex: 1;
+      overflow-y: auto;
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      scrollbar-width: thin;
+      scrollbar-color: #2d3748 transparent;
+    }
+
+    /* Empty state */
+    #empty {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      height: 100%;
+      gap: 10px;
+      color: #4a5568;
+      text-align: center;
+    }
+    #empty .big { font-size: 48px; }
+    #empty h2   { font-size: 18px; font-weight: 600; color: #718096; }
+    #empty p    { font-size: 13px; font-family: monospace; max-width: 300px; line-height: 1.6; }
+
+    /* Suggestion chips */
+    .chips { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 8px; }
+    .chip {
+      padding: 6px 14px;
+      background: #1a202c;
+      border: 1px solid #2d3748;
+      border-radius: 20px;
+      font-size: 12px;
+      color: #718096;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    .chip:hover { border-color: #6366f1; color: #6366f1; }
+
+    /* ── Message rows ────────────────────────────────────────────────── */
+    .msg { display: flex; gap: 10px; animation: fadeUp 0.25s ease; }
+    .msg.user { flex-direction: row-reverse; }
+
+    @keyframes fadeUp {
+      from { opacity: 0; transform: translateY(8px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+
+    .avatar {
+      width: 32px; height: 32px; border-radius: 9px;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 15px; flex-shrink: 0; margin-top: 2px;
+    }
+    .avatar.user-av { background: linear-gradient(135deg, #6366f1, #8b5cf6); }
+    .avatar.ai-av   { background: #1a202c; border: 1px solid #2d3748; }
+
+    /* The bubble itself */
+    .bubble {
+      max-width: 70%;
+      padding: 10px 14px;
+      border-radius: 12px;
+      font-size: 14px;
+      line-height: 1.65;
+      /* ✅ FIX: without these two lines tokens render one-per-line */
+      word-wrap: break-word;
+      white-space: pre-wrap;
+    }
+
+    .msg.user .bubble {
+      background: #1e2035;
+      border: 1px solid rgba(99,102,241,0.3);
+      border-top-right-radius: 4px;
+    }
+    .msg.ai .bubble {
+      background: #141820;
+      border: 1px solid #2d3748;
+      border-top-left-radius: 4px;
+    }
+
+    /* Error bubble */
+    .bubble.error {
+      background: #2d1515;
+      border-color: #fc8181;
+      color: #fc8181;
+    }
+
+    /* Blinking cursor during streaming */
+    .cursor {
+      display: inline-block;
+      width: 7px; height: 14px;
+      background: #6366f1;
+      border-radius: 2px;
+      margin-left: 2px;
+      vertical-align: middle;
+      animation: blink 0.8s step-end infinite;
+    }
+    @keyframes blink { 50% { opacity: 0; } }
+
+    /* Typing dots */
+    .typing { display: flex; gap: 4px; align-items: center; padding: 2px 0; }
+    .tdot {
+      width: 6px; height: 6px; border-radius: 50%;
+      background: #718096;
+      animation: bounce 1.2s infinite;
+    }
+    .tdot:nth-child(2) { animation-delay: 0.2s; }
+    .tdot:nth-child(3) { animation-delay: 0.4s; }
+    @keyframes bounce {
+      0%, 60%, 100% { transform: translateY(0); opacity: 0.4; }
+      30%           { transform: translateY(-6px); opacity: 1; }
+    }
+
+    /* ── Input area ──────────────────────────────────────────────────── */
+    #input-area {
+      padding: 14px 20px 18px;
+      border-top: 1px solid #2d3748;
+      flex-shrink: 0;
+    }
+
+    .input-row {
+      display: flex;
+      align-items: flex-end;
+      gap: 10px;
+      background: #1a202c;
+      border: 1px solid #2d3748;
+      border-radius: 12px;
+      padding: 10px 12px 10px 16px;
+      transition: border-color 0.2s;
+    }
+    .input-row:focus-within { border-color: rgba(99,102,241,0.5); }
+
+    #msg-input {
+      flex: 1;
+      background: transparent;
+      border: none;
+      outline: none;
+      color: #e2e8f0;
+      font-family: inherit;
+      font-size: 14px;
+      resize: none;
+      max-height: 140px;
+      line-height: 1.5;
+    }
+    #msg-input::placeholder { color: #4a5568; }
+
+    #send-btn {
+      width: 36px; height: 36px;
+      border-radius: 9px;
+      background: linear-gradient(135deg, #6366f1, #8b5cf6);
+      border: none;
+      cursor: pointer;
+      display: flex; align-items: center; justify-content: center;
+      flex-shrink: 0;
+      transition: all 0.15s;
+    }
+    #send-btn:hover:not(:disabled) { transform: translateY(-1px); filter: brightness(1.1); }
+    #send-btn:disabled { opacity: 0.4; cursor: not-allowed; transform: none; }
+    #send-btn svg { width: 15px; height: 15px; fill: white; }
+
+    .hint { font-size: 11px; color: #4a5568; text-align: center; margin-top: 8px; font-family: monospace; }
+    .hint kbd { background: #1a202c; border: 1px solid #2d3748; border-radius: 3px; padding: 1px 4px; }
+  </style>
+</head>
+<body>
+<div id="shell">
+
+  <!-- HEADER -->
+  <header>
+    <div class="header-left">
+      <div class="logo">🤖</div>
+      <div>
+        <div class="header-title">Qwen Chatbot</div>
+        <div class="header-model" id="model-label">connecting...</div>
+      </div>
+    </div>
+    <div class="header-right">
+      <div id="status-dot"></div>
+      <span id="status-text">offline</span>
+      <div class="toggle">
+        <button class="toggle-btn active" id="btn-normal" onclick="setMode('normal')">Normal</button>
+        <button class="toggle-btn"        id="btn-stream" onclick="setMode('stream')">Stream ⚡</button>
+      </div>
+      <button id="clear-btn" onclick="clearChat()">✕ Clear</button>
+    </div>
+  </header>
+
+  <!-- CHAT AREA -->
+  <div id="chat">
+    <div id="empty">
+      <div class="big">🤖</div>
+      <h2>Start a conversation</h2>
+      <p>Powered by Qwen — remembers context across messages.</p>
+      <div class="chips">
+        <div class="chip" onclick="suggest(this)">Who are you?</div>
+        <div class="chip" onclick="suggest(this)">Explain recursion simply</div>
+        <div class="chip" onclick="suggest(this)">Write a Python hello world</div>
+        <div class="chip" onclick="suggest(this)">What is machine learning?</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- INPUT -->
+  <div id="input-area">
+    <div class="input-row">
+      <textarea id="msg-input" placeholder="Message Qwen..." rows="1"
+        onkeydown="handleKey(event)" oninput="resize(this)"></textarea>
+      <button id="send-btn" onclick="send()" title="Send (Enter)">
+        <svg viewBox="0 0 24 24"><path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/></svg>
+      </button>
+    </div>
+    <div class="hint"><kbd>Enter</kbd> send &nbsp;·&nbsp; <kbd>Shift+Enter</kbd> new line</div>
+  </div>
+
+</div>
+
+<script>
+/*
+ * ═══════════════════════════════════════════════════════
+ * CHATBOT FRONTEND
+ *
+ * API_BASE       : where the FastAPI server is running
+ * SESSION_ID     : unique ID for this browser tab's conversation
+ * mode           : "normal" (full response) or "stream" (token-by-token)
+ * busy           : true while waiting for a response (prevents double-send)
+ *
+ * Endpoints used:
+ *   GET  /health          → check if backend + model are ready
+ *   POST /generate        → normal mode
+ *   POST /stream          → streaming mode (SSE)
+ *   DELETE /memory/:id    → clear chat history on backend
+ * ═══════════════════════════════════════════════════════
+ */
+
+const API_BASE   = "http://localhost:8000";
+const SESSION_ID = "sess_" + Math.random().toString(36).slice(2, 9);
+let   mode       = "normal";
+let   busy       = false;
+
+// ── Status polling ──────────────────────────────────────────────────────────
+async function checkHealth() {
+  const dot  = document.getElementById("status-dot");
+  const txt  = document.getElementById("status-text");
+  const lbl  = document.getElementById("model-label");
+  try {
+    const r = await fetch(`${API_BASE}/health`, { signal: AbortSignal.timeout(3000) });
+    const d = await r.json();
+
+    if (d.model_loaded) {
+      dot.className = "green";
+      txt.textContent = "ready";
+      lbl.textContent = d.model.split("/").pop();  // e.g. "Qwen2-0.5B-Instruct"
+    } else {
+      dot.className = "orange";
+      txt.textContent = "loading model...";
+      lbl.textContent = "please wait";
+    }
+  } catch {
+    dot.className = "red";
+    txt.textContent = "offline";
+    lbl.textContent = "backend not running";
+  }
+}
+
+checkHealth();
+setInterval(checkHealth, 10_000);   // re-check every 10 seconds
+
+// ── Mode toggle ─────────────────────────────────────────────────────────────
+function setMode(m) {
+  mode = m;
+  document.getElementById("btn-normal").classList.toggle("active", m === "normal");
+  document.getElementById("btn-stream").classList.toggle("active", m === "stream");
+}
+
+// ── Textarea auto-resize ────────────────────────────────────────────────────
+function resize(el) {
+  el.style.height = "auto";
+  el.style.height = Math.min(el.scrollHeight, 140) + "px";
+}
+
+// ── Keyboard: Enter sends, Shift+Enter is newline ───────────────────────────
+function handleKey(e) {
+  if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); }
+}
+
+// ── Suggestion chips ────────────────────────────────────────────────────────
+function suggest(el) {
+  document.getElementById("msg-input").value = el.textContent;
+  send();
+}
+
+// ── Main send ───────────────────────────────────────────────────────────────
+async function send() {
+  if (busy) return;
+  const input = document.getElementById("msg-input");
+  const text  = input.value.trim();
+  if (!text) return;
+
+  input.value = "";
+  input.style.height = "auto";
+
+  // Remove empty state
+  document.getElementById("empty")?.remove();
+
+  // Show user message
+  appendMsg("user", text);
+
+  // Lock UI
+  busy = true;
+  document.getElementById("send-btn").disabled = true;
+
+  if (mode === "stream") {
+    await doStream(text);
+  } else {
+    await doNormal(text);
+  }
+
+  busy = false;
+  document.getElementById("send-btn").disabled = false;
+  input.focus();
+}
+
+// ── Normal mode: POST /generate, wait for full JSON response ────────────────
+async function doNormal(text) {
+  // Show typing indicator
+  const typingEl = appendTyping();
+
+  try {
+    /*
+     * ✅ CORRECT fetch format:
+     *   - method: "POST"
+     *   - Content-Type: application/json
+     *   - body: JSON.stringify({ message: "..." })
+     *
+     * Backend expects:  { "message": "...", "session_id": "..." }
+     * Backend returns:  { "response": "...", "session_id": "..." }
+     */
+    const res = await fetch(`${API_BASE}/generate`, {
+      method:  "POST",
+      headers: { "Content-Type": "application/json" },
+      body:    JSON.stringify({ message: text, session_id: SESSION_ID }),
+    });
+
+    typingEl.remove();
+
+    if (!res.ok) {
+      // Show the exact error message from the backend
+      const err = await res.json().catch(() => ({ detail: `HTTP ${res.status}` }));
+      appendMsg("ai", `⚠️ ${err.detail || "Unknown error"}`, true);
+      return;
+    }
+
+    const data = await res.json();
+    appendMsg("ai", data.response);  // data.response is the assistant's reply
+
+  } catch (err) {
+    typingEl.remove();
+    appendMsg("ai", "⚠️ Cannot connect to backend. Is uvicorn running on port 8000?", true);
+  }
+}
+
+// ── Stream mode: POST /stream, read SSE tokens one by one ──────────────────
+async function doStream(text) {
+  /*
+   * HOW STREAMING WORKS:
+   * 1. We POST to /stream with the same JSON body as /generate
+   * 2. The server keeps the connection open and sends events:
+   *      data: {"token": "Hello"}\n\n
+   *      data: {"token": " world"}\n\n
+   *      data: {"token": "[DONE]"}\n\n
+   * 3. We read the response body as a ReadableStream
+   * 4. Each event is parsed and its token appended to the bubble live
+   * 5. "[DONE]" signals the end — we remove the blinking cursor
+   */
+
+  // Create an empty bubble with a blinking cursor
+  const { bubbleEl, cursorEl } = appendStreamBubble();
+
+  try {
+    const res = await fetch(`${API_BASE}/stream`, {
+      method:  "POST",
+      headers: { "Content-Type": "application/json" },
+      body:    JSON.stringify({ message: text, session_id: SESSION_ID }),
+    });
+
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ detail: `HTTP ${res.status}` }));
+      cursorEl.remove();
+      bubbleEl.textContent = `⚠️ ${err.detail || "Stream failed"}`;
+      bubbleEl.classList.add("error");
+      return;
+    }
+
+    const reader  = res.body.getReader();
+    const decoder = new TextDecoder();
+    let   buffer  = "";
+
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+
+      buffer += decoder.decode(value, { stream: true });
+
+      // SSE events end with \n\n — split and process each complete one
+      const parts = buffer.split("\n\n");
+      buffer = parts.pop();  // last part might be incomplete, save for next chunk
+
+      for (const part of parts) {
+        const line = part.trim();
+        if (!line.startsWith("data:")) continue;
+
+        const jsonStr = line.slice(5).trim();  // remove "data:" prefix
+        try {
+          const evt = JSON.parse(jsonStr);
+
+          if (evt.token === "[DONE]") {
+            cursorEl.remove();
+            return;
+          }
+
+          if (evt.error) {
+            cursorEl.remove();
+            bubbleEl.textContent = `⚠️ ${evt.error}`;
+            bubbleEl.classList.add("error");
+            return;
+          }
+
+          if (evt.token) {
+            // Insert token text BEFORE the blinking cursor
+            cursorEl.insertAdjacentText("beforebegin", evt.token);
+            document.getElementById("chat").scrollTop = 9999;
+          }
+
+        } catch { /* skip malformed events */ }
+      }
+    }
+
+    cursorEl.remove();  // clean up if [DONE] was never sent
+
+  } catch (err) {
+    cursorEl.remove();
+    bubbleEl.textContent = "⚠️ Stream failed. Is the backend running?";
+    bubbleEl.classList.add("error");
+  }
+}
+
+// ── DOM helpers ─────────────────────────────────────────────────────────────
+
+function appendMsg(who, text, isError = false) {
+  const chat   = document.getElementById("chat");
+  const wrap   = document.createElement("div");
+  wrap.className = `msg ${who}`;
+
+  const av     = document.createElement("div");
+  av.className = `avatar ${who === "user" ? "user-av" : "ai-av"}`;
+  av.textContent = who === "user" ? "U" : "🤖";
+
+  const bubble = document.createElement("div");
+  bubble.className = "bubble" + (isError ? " error" : "");
+  bubble.textContent = text;   // textContent is safe — no XSS
+
+  wrap.appendChild(av);
+  wrap.appendChild(bubble);
+  chat.appendChild(wrap);
+  chat.scrollTop = 9999;
+}
+
+function appendTyping() {
+  const chat = document.getElementById("chat");
+  const wrap = document.createElement("div");
+  wrap.className = "msg ai";
+  wrap.innerHTML = `
+    <div class="avatar ai-av">🤖</div>
+    <div class="bubble">
+      <div class="typing">
+        <div class="tdot"></div>
+        <div class="tdot"></div>
+        <div class="tdot"></div>
+      </div>
+    </div>`;
+  chat.appendChild(wrap);
+  chat.scrollTop = 9999;
+  return wrap;
+}
+
+function appendStreamBubble() {
+  const chat   = document.getElementById("chat");
+  const wrap   = document.createElement("div");
+  wrap.className = "msg ai";
+
+  const av     = document.createElement("div");
+  av.className = "avatar ai-av";
+  av.textContent = "🤖";
+
+  const bubble = document.createElement("div");
+  bubble.className = "bubble";
+
+  const cursor = document.createElement("span");
+  cursor.className = "cursor";
+  bubble.appendChild(cursor);
+
+  wrap.appendChild(av);
+  wrap.appendChild(bubble);
+  chat.appendChild(wrap);
+  chat.scrollTop = 9999;
+
+  return { bubbleEl: bubble, cursorEl: cursor };
+}
+
+// ── Clear chat ───────────────────────────────────────────────────────────────
+async function clearChat() {
+  if (busy) return;
+
+  // Tell backend to clear memory for this session
+  fetch(`${API_BASE}/memory/${SESSION_ID}`, { method: "DELETE" }).catch(() => {});
+
+  const chat = document.getElementById("chat");
+  chat.innerHTML = `
+    <div id="empty">
+      <div class="big">🤖</div>
+      <h2>Start a conversation</h2>
+      <p>Memory cleared. Starting fresh!</p>
+      <div class="chips">
+        <div class="chip" onclick="suggest(this)">Who are you?</div>
+        <div class="chip" onclick="suggest(this)">Explain recursion simply</div>
+        <div class="chip" onclick="suggest(this)">Write a Python hello world</div>
+        <div class="chip" onclick="suggest(this)">What is machine learning?</div>
+      </div>
+    </div>`;
+}
+</script>
+</body>
+</html>
